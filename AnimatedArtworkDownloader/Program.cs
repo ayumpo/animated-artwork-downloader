@@ -24,11 +24,16 @@ builder.Services.AddOptions<SyncConfig>()
 	.ValidateOnStart();
 
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(AppleMusicArtistClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<LibraryScanner>();
 builder.Services.AddSingleton<ArtworkApiClient>();
 builder.Services.AddSingleton<IAnimatedCoverConverter, FfmpegAnimatedCoverConverter>();
 builder.Services.AddSingleton<INegativeCoverCache, FileNegativeCoverCache>();
 builder.Services.AddSingleton<CoverSyncOrchestrator>();
+builder.Services.AddSingleton<ArtistScanner>();
+builder.Services.AddSingleton<AppleMusicArtistClient>();
+builder.Services.AddSingleton<FileNegativeArtistCache>();
+builder.Services.AddSingleton<ArtistSyncOrchestrator>();
 
 builder.Services.AddHostedService<Worker>();
 

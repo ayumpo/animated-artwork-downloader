@@ -8,6 +8,7 @@ public class Worker(
     ILogger<Worker> logger,
     LibraryScanner scanner,
     CoverSyncOrchestrator coverSyncOrchestrator,
+    ArtistSyncOrchestrator artistSyncOrchestrator,
     IOptions<SyncConfig> config,
     ArtworkApiClient artworkApiClient) : BackgroundService
 {
@@ -35,6 +36,18 @@ public class Worker(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "An error occurred during the sync run.");
+            }
+
+            if (config.Value.ArtistArtworkEnabled)
+            {
+                try
+                {
+                    await artistSyncOrchestrator.RunAsync(stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "An error occurred during the artist artwork run.");
+                }
             }
 
             var intervalMinutes = config.Value.RescanIntervalMinutes;

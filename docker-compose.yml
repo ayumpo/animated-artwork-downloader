@@ -14,7 +14,7 @@ services:
 
   animated-artwork-downloader:
     container_name: animated-artwork-downloader
-    image: ghcr.io/m8tec/animated-artwork-downloader:latest
+    image: ghcr.io/ayumpo/animated-artwork-downloader:latest
     depends_on:
       - animated-artworks
     environment:
@@ -25,8 +25,15 @@ services:
       SyncConfig__ArtworkVariants: ${ARTWORK_VARIANTS:-Square}
       SyncConfig__MinVariantResolution: ${MIN_VARIANT_RESOLUTION:-1000}
       SyncConfig__WebpQuality: ${WEBP_QUALITY:-50}
+      SyncConfig__MaxFps: ${MAX_FPS:-0}
+      SyncConfig__WebpCompressionLevel: ${WEBP_COMPRESSION_LEVEL:-6}
       SyncConfig__OutputFileName: ${OUTPUT_FILE_NAME:-cover.webp}
       SyncConfig__TallOutputFileName: ${TALL_OUTPUT_FILE_NAME:-cover-tall.webp}
+      SyncConfig__ArtistArtworkEnabled: ${ARTIST_ARTWORK_ENABLED:-true}
+      SyncConfig__ArtistStorefront: ${ARTIST_STOREFRONT:-us}
+      SyncConfig__ArtistMaxSize: ${ARTIST_MAX_SIZE:-720}
+      SyncConfig__ArtistMaxFps: ${ARTIST_MAX_FPS:-30}
+      SyncConfig__ArtistNegativeCacheDays: ${ARTIST_NEGATIVE_CACHE_DAYS:-30}
     volumes:
       - ${MUSIC_LIBRARY_PATH:?Set MUSIC_LIBRARY_PATH in .env}:${LIBRARY_PATH:-/music}
       - ${CACHE_DIRECTORY:-./data}:/data

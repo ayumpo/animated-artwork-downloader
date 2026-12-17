@@ -8,4 +8,4 @@ services:
     build:
       context: .
       dockerfile: AnimatedArtworkDownloader/Dockerfile
-    image: ghcr.io/m8tec/animated-artwork-downloader:latest
+    image: ghcr.io/ayumpo/animated-artwork-downloader:latest

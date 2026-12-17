@@ -4,5 +4,6 @@ public record AlbumDirectory(
     string Path,
     string ArtistName,
     string AlbumName,
-    IReadOnlyList<ArtworkVariant> MissingVariants
+    IReadOnlyList<ArtworkVariant> MissingVariants,
+    string? AppleMusicAlbumId = null
 );

@@ -38,7 +38,7 @@ public class CoverSyncOrchestrator(
             ArtworkSearchResult searchResult;
             try
             {
-                searchResult = await artworkApiClient.SearchAnimatedCoverAsync(album.ArtistName, album.AlbumName, cancellationToken);
+                searchResult = await artworkApiClient.SearchAnimatedCoverAsync(album, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -51,7 +51,7 @@ public class CoverSyncOrchestrator(
                 if (!searchResult.PlaylistUrls.TryGetValue(variant, out var playlistUrl))
                 {
                     negativeCoverCache.StoreMissingCover(album, variant, searchResult.Reason ?? "No animated cover returned");
-                    logger.LogInformation("No {Variant} animated cover for {Artist} - {Album}. Cached as negative result.", variant, album.ArtistName, album.AlbumName);
+                    logger.LogInformation("No {Variant} animated cover for {Artist} - {Album} ({Reason}). Cached as negative result.", variant, album.ArtistName, album.AlbumName, searchResult.Reason ?? "not returned by API");
                     continue;
                 }
 

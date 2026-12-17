@@ -17,6 +17,12 @@ public class SyncConfig
     public int MinVariantResolution { get; set; } = 1000;
     public int WebpQuality { get; set; } = 50;
 
+    /// <summary>
+    /// Reject album matches whose edition (Deluxe, Live, Remastered, ...) or artist differs from the
+    /// library album. Not needed when the files carry an Apple Music album id, which is matched exactly.
+    /// </summary>
+    public bool StrictAlbumMatch { get; set; } = true;
+
     /// <summary>Frame-rate cap for album covers (0 = keep the source frame rate).</summary>
     public int MaxFps { get; set; } = 0;
 

@@ -25,6 +25,7 @@ services:
       SyncConfig__ArtworkVariants: ${ARTWORK_VARIANTS:-Square}
       SyncConfig__MinVariantResolution: ${MIN_VARIANT_RESOLUTION:-1000}
       SyncConfig__WebpQuality: ${WEBP_QUALITY:-50}
+      SyncConfig__StrictAlbumMatch: ${STRICT_ALBUM_MATCH:-true}
       SyncConfig__MaxFps: ${MAX_FPS:-0}
       SyncConfig__WebpCompressionLevel: ${WEBP_COMPRESSION_LEVEL:-6}
       SyncConfig__OutputFileName: ${OUTPUT_FILE_NAME:-cover.webp}

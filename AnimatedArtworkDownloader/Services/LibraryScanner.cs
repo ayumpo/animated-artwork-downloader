@@ -90,6 +90,7 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
             
             string artist;
             string album;
+            string? appleMusicAlbumId;
 
             try
             {
@@ -97,6 +98,7 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
                 
                 album = file.Tag.Album;
                 artist = file.Tag.FirstAlbumArtist ?? file.Tag.FirstPerformer;
+                appleMusicAlbumId = AppleMusicAlbumIdReader.TryRead(file);
             }
             catch (Exception ex)
             {
@@ -106,7 +108,7 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
             
             if (!string.IsNullOrWhiteSpace(artist) && !string.IsNullOrWhiteSpace(album))
             {
-                yield return new AlbumDirectory(dir, artist.Trim(), album.Trim(), missingVariants);
+                yield return new AlbumDirectory(dir, artist.Trim(), album.Trim(), missingVariants, appleMusicAlbumId);
             }
             else
             {

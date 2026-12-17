@@ -61,7 +61,7 @@ public class ArtworkApiClient(
         }
     }
 
-    public async Task<ArtworkSearchResult> SearchAnimatedCoverAsync(string artist, string album, CancellationToken cancellationToken)
+    public async Task<ArtworkSearchResult> SearchAnimatedCoverAsync(AlbumDirectory album, CancellationToken cancellationToken)
     {
         var baseUrl = config.Value.ArtworkApiUrl.Trim();
 
@@ -70,26 +70,43 @@ public class ArtworkApiClient(
             return ArtworkSearchResult.NotFound("ArtworkApiUrl not configured");
         }
 
-        var endpoint = BuildSearchEndpoint(baseUrl, artist, album);
+        // An Apple Music album id in the tags identifies the exact release: look it up directly.
+        var byId = !string.IsNullOrWhiteSpace(album.AppleMusicAlbumId);
+        var endpoint = byId
+            ? BuildUrlEndpoint(baseUrl, $"https://music.apple.com/us/album/{album.AppleMusicAlbumId}")
+            : BuildSearchEndpoint(baseUrl, album.ArtistName, album.AlbumName);
         var client = httpClientFactory.CreateClient(ClientName);
 
         using var response = await client.GetAsync(endpoint, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return ArtworkSearchResult.NotFound("API returned 404");
+            return ArtworkSearchResult.NotFound(byId ? $"no animated artwork for Apple Music album {album.AppleMusicAlbumId}" : "API returned 404");
         }
 
         if (!response.IsSuccessStatusCode)
         {
             var reason = $"API returned {(int)response.StatusCode} ({response.ReasonPhrase})";
-            logger.LogWarning("Artwork search failed for {Artist} - {Album}: {Reason}", artist, album, reason);
+            logger.LogWarning("Artwork search failed for {Artist} - {Album}: {Reason}", album.ArtistName, album.AlbumName, reason);
             return ArtworkSearchResult.NotFound(reason);
         }
 
         var payload = await response.Content.ReadAsStringAsync(cancellationToken);
         
         using var doc = JsonDocument.Parse(payload);
+
+        if (!byId && config.Value.StrictAlbumMatch)
+        {
+            var matchedArtist = GetString(doc.RootElement, "artist");
+            var matchedAlbum = GetString(doc.RootElement, "album");
+            var rejectReason = AlbumMatchVerifier.RejectReason(album.ArtistName, album.AlbumName, matchedArtist, matchedAlbum);
+            if (rejectReason != null)
+            {
+                logger.LogInformation("Rejected match for {Artist} - {Album}: {Reason}", album.ArtistName, album.AlbumName, rejectReason);
+                return ArtworkSearchResult.NotFound(rejectReason);
+            }
+        }
+
         var playlistUrls = new Dictionary<ArtworkVariant, string>();
 
         foreach (var (variant, propertyName) in PlaylistUrlPropertyNames)
@@ -109,6 +126,17 @@ public class ArtworkApiClient(
         }
 
         return ArtworkSearchResult.Found(playlistUrls);
+    }
+
+    private static string? GetString(JsonElement root, string propertyName)
+        => root.TryGetProperty(propertyName, out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+
+    private static string BuildUrlEndpoint(string baseUrl, string appleMusicUrl)
+    {
+        var normalizedBase = baseUrl.EndsWith('/') ? baseUrl[..^1] : baseUrl;
+        return $"{normalizedBase}/api/v1/artwork/url?url={Uri.EscapeDataString(appleMusicUrl)}";
     }
 
     private static string BuildSearchEndpoint(string baseUrl, string artist, string album)

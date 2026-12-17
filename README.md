@@ -109,6 +109,7 @@ to the `animated-artwork-downloader` service and run `docker compose up -d --bui
 | `ARTWORK_VARIANTS` | `ArtworkVariants` | `Square` | Album artwork to download: `Square`, `Tall` or `Square,Tall`. |
 | `MIN_VARIANT_RESOLUTION` | `MinVariantResolution` | `1000` | Album covers: smallest source resolution to download. Lower = smaller files. |
 | `WEBP_QUALITY` | `WebpQuality` | `50` | WebP quality 0–100. Lower = smaller files. |
+| `STRICT_ALBUM_MATCH` | `StrictAlbumMatch` | `true` | Reject a name match when the edition (Deluxe, Live, Remastered, Acoustic, ...) or the artist differs from your album. See *Precise album matching* below. |
 | `MAX_FPS` | `MaxFps` | `0` | Frame-rate cap for album covers (`0` = keep the source rate, e.g. `30`). |
 | `WEBP_COMPRESSION_LEVEL` | `WebpCompressionLevel` | `6` | libwebp effort 0–6. Lower = much faster encoding, slightly larger files. `4` is a good choice on slow NAS CPUs. |
 | `OUTPUT_FILE_NAME` | `OutputFileName` | `cover.webp` | File name of the square album cover. Albums that already have it are skipped. |
@@ -126,6 +127,17 @@ to the `animated-artwork-downloader` service and run `docker compose up -d --bui
 2. It reads the artist and album name from the tags of a music file.
 3. It asks the artwork API for a matching animated cover.
 4. If one exists, it downloads the video and converts it to an animated WebP with ffmpeg.
+
+### Precise album matching
+A name search can find the wrong release: *Slippery When Wet (Deluxe Edition)* and *Slippery When Wet* are separate
+Apple Music albums, and often only one of them has animated artwork. To avoid covers from the wrong release:
+
+1. **Apple Music album id (exact).** If your files carry the album's Apple Music id, that exact release is used.
+   Recognised: the iTunes `plID` atom in `.m4a` files (files from Apple Music), a custom tag named
+   `ITUNESALBUMID`, `ITUNES_ALBUM_ID` or `APPLE_MUSIC_ALBUM_ID`, or a `music.apple.com/.../album/...` link in the comment.
+2. **Otherwise, name search with checks** (`STRICT_ALBUM_MATCH=true`): the match is rejected when its edition words differ
+   (e.g. *Deluxe* on one side only; *Deluxe Edition* and *Deluxe Version* count as the same) or when it is by a different artist.
+   The log says why: `No Square animated cover for ... (Apple match "Slippery When Wet" is a different edition than "Slippery When Wet (Deluxe Edition)")`.
 
 ### Artists
 1. It reads the album artist of every album folder and groups the folders by artist

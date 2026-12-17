@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="AnimatedArtworkDownloader/AnimatedArtworkDownloader.csproj" />
+  <Project Path="AnimatedArtworkDownloader.Tests/AnimatedArtworkDownloader.Tests.csproj" />
 </Solution>

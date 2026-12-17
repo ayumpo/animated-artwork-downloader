@@ -10,14 +10,30 @@ builder.Services.AddSerilog((services, loggerConfiguration) => loggerConfigurati
 	.ReadFrom.Services(services)
 	.Enrich.FromLogContext());
 
-builder.Services.Configure<SyncConfig>(builder.Configuration.GetSection("SyncConfig"));
+builder.Services.AddOptions<SyncConfig>()
+	.Bind(builder.Configuration.GetSection("SyncConfig"))
+	.Validate(
+		config => SyncConfig.IsValidOutputFileName(config.OutputFileName),
+		"SyncConfig:OutputFileName must be a plain file name without directory parts (e.g. 'cover.webp').")
+	.Validate(
+		config => SyncConfig.IsValidOutputFileName(config.TallOutputFileName),
+		"SyncConfig:TallOutputFileName must be a plain file name without directory parts (e.g. 'cover-tall.webp').")
+	.Validate(
+		config => !string.Equals(config.OutputFileName, config.TallOutputFileName, StringComparison.OrdinalIgnoreCase),
+		"SyncConfig:OutputFileName and SyncConfig:TallOutputFileName must be different.")
+	.ValidateOnStart();
 
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(AppleMusicArtistClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<LibraryScanner>();
 builder.Services.AddSingleton<ArtworkApiClient>();
 builder.Services.AddSingleton<IAnimatedCoverConverter, FfmpegAnimatedCoverConverter>();
 builder.Services.AddSingleton<INegativeCoverCache, FileNegativeCoverCache>();
 builder.Services.AddSingleton<CoverSyncOrchestrator>();
+builder.Services.AddSingleton<ArtistScanner>();
+builder.Services.AddSingleton<AppleMusicArtistClient>();
+builder.Services.AddSingleton<FileNegativeArtistCache>();
+builder.Services.AddSingleton<ArtistSyncOrchestrator>();
 
 builder.Services.AddHostedService<Worker>();
 

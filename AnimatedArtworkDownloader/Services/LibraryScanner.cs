@@ -6,7 +6,7 @@ namespace AnimatedArtworkDownloader.Services;
 
 public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner> logger)
 {
-    private readonly string[] _supportedExtensions = [".mp3", ".flac", ".m4a", ".ogg", ".wma", ".aac", ".wav"];
+    private readonly string[] _supportedExtensions = [".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wma", ".aac", ".wav"];
 
     public IEnumerable<AlbumDirectory> ScanLibrary()
     {
@@ -15,6 +15,14 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
         if (string.IsNullOrWhiteSpace(basePath) || !Directory.Exists(basePath))
         {
             logger.LogError("Library path '{Path}' does not exist or is not configured.", basePath);
+            yield break;
+        }
+
+        var configuredVariants = config.Value.ArtworkVariants.GetSingleVariants();
+
+        if (configuredVariants.Count == 0)
+        {
+            logger.LogError("No artwork variants configured. Set ArtworkVariants to Square, Tall or both.");
             yield break;
         }
 
@@ -41,13 +49,18 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
                     totalDirectories);
             }
 
+            ArtworkVariant[] missingVariants;
             string? firstAudioFile;
 
             try
             {
-                if (File.Exists(Path.Combine(dir, "cover.webp")))
+                missingVariants = configuredVariants
+                    .Where(v => !File.Exists(Path.Combine(dir, config.Value.GetOutputFileName(v))))
+                    .ToArray();
+
+                if (missingVariants.Length == 0)
                 {
-                    logger.LogDebug("Skipping dir '{Dir}': cover.webp already exists.", dir);
+                    logger.LogDebug("Skipping dir '{Dir}': all configured covers already exist.", dir);
                     continue;
                 }
 
@@ -93,7 +106,7 @@ public class LibraryScanner(IOptions<SyncConfig> config, ILogger<LibraryScanner>
             
             if (!string.IsNullOrWhiteSpace(artist) && !string.IsNullOrWhiteSpace(album))
             {
-                yield return new AlbumDirectory(dir, artist.Trim(), album.Trim());
+                yield return new AlbumDirectory(dir, artist.Trim(), album.Trim(), missingVariants);
             }
             else
             {

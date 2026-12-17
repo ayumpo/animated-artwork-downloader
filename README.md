@@ -1,46 +1,148 @@
-# Animated Artwork Downloader
+# Animated Artwork Downloader (with animated artist artwork)
 
-Automated downloader for Apple Music animated artworks in your local music library.
-The tool regularly scans a specified directory for music albums and downloads the missing animated artworks as WebP images, using the [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks) API for fetching the artworks.
+> [!NOTE]
+> This is a modified version of [m8tec/animated-artwork-downloader](https://github.com/m8tec/animated-artwork-downloader).
+> All credit for the original tool and for the [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks)
+> API goes to [m8tec](https://github.com/m8tec). The original commit history is kept here.
+> This version adds **animated artist artwork** (`artist.webp`) and a few encoding options.
 
-The downloaded artworks are saved as `cover.webp` in the respective album folders and can be used by music servers like Navidrome for displaying.
+Automated downloader for Apple Music animated artwork in your local music library.
+The tool regularly scans your music folder and saves animated WebP images that music servers such as Navidrome can show:
 
-> [!TIP]
-> For manually downloading animated artworks as WebP or MP4, head over to the [public instance](https://artwork.m8tec.top) of the [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks) API, which also has a simple search interface.
+- **Albums**: `cover.webp` (square) and/or `cover-tall.webp` (tall) in each album folder, using the
+  [Apple Music Animated Artworks](https://github.com/m8tec/apple-music-animated-artworks) API.
+- **Artists**: `artist.webp` in each artist folder, from the artist's motion artwork on Apple Music.
+
+> [!IMPORTANT]
+> Artwork is fetched from Apple Music's public web catalog, the same way the Apple Music website does it.
+> This is unofficial: it can stop working if Apple changes its website, and it is meant for personal use with your own music library.
 
 ## Features
-- Download animated artworks for albums in your music library
+- Animated album covers (square and tall variants)
+- Animated artist pictures (`artist.webp`), centre-cropped square
 - MP4 to WebP conversion using ffmpeg
-- Supported by Navidrome
-- Configurable minimum resolution for artworks
-- Configurable WebP quality for artwork conversion
+- Works with Navidrome (which serves animated WebP as-is)
+- Configurable resolution, quality, frame rate and compression
+- Periodic rescans, so new albums and artists are picked up automatically
+- Remembers albums/artists without animated artwork so they aren't looked up on every scan
 
-## Getting Started (Docker)
+## Install on a Synology NAS (Container Manager)
+
+Requirements: DSM 7.2+ with **Container Manager**, and an **Intel/AMD (x86-64)** Synology (most "+" models).
+The artwork API image is only built for x86-64, so ARM-based models won't work.
+
+1. **Create a folder.** In File Station, create `docker/animated-artwork-downloader`
+   (full path usually `/volume1/docker/animated-artwork-downloader`).
+2. **Find your music folder's path**, e.g. `/volume1/music`. Right-click the folder in File Station →
+   *Properties* shows the location. The music should be organised as `Artist/Album/tracks`.
+3. **Create the project.** Container Manager → *Project* → *Create*:
+   - *Project name*: `animated-artwork`
+   - *Path*: the folder from step 1
+   - *Source*: **Create docker-compose.yml**, and paste this (change the music path on the marked line):
+
+   ```yaml
+   services:
+     animated-artworks:
+       container_name: apple-music-animated-artworks
+       image: ghcr.io/m8tec/apple-music-animated-artworks:latest
+       platform: linux/amd64
+       volumes:
+         - ./data:/app/data
+       environment:
+         ASPNETCORE_ENVIRONMENT: Production
+         CACHE_FILE_PATH: /app/data/cache_database.json
+       restart: always
+
+     animated-artwork-downloader:
+       container_name: animated-artwork-downloader
+       image: ghcr.io/ayumpo/animated-artwork-downloader:latest
+       depends_on:
+         - animated-artworks
+       environment:
+         SyncConfig__LibraryPath: /music
+         SyncConfig__ArtworkApiUrl: http://animated-artworks:8080
+         SyncConfig__RescanIntervalMinutes: 1440
+         SyncConfig__ArtistArtworkEnabled: "true"
+       volumes:
+         - /volume1/music:/music        # <-- change /volume1/music to YOUR music folder
+         - ./data:/data
+       restart: unless-stopped
+   ```
+
+4. Click *Next* and *Done*. Container Manager downloads the images and starts both containers.
+5. **Watch it work.** Container Manager → *Container* → `animated-artwork-downloader` → *Log*.
+   You'll see albums first (`Animated cover created at ...`), then artists
+   (`Found motionArtistSquare1x1 for ...`, `Animated artist artwork created at .../artist.webp`).
+6. **Navidrome**: run a library scan afterwards so it notices the new files.
+
+The first run can take a while: converting one animation takes a minute or two on a typical NAS.
+After that, only new albums and artists are processed, once a day.
+
+Any setting from the table below can be added under `environment:` as `SyncConfig__<Name>: <value>`
+(for example `SyncConfig__ArtistMaxSize: 480`).
+
+## Getting Started (any Docker host)
 
 ```bash
-# Clone the repository
-git clone https://github.com/m8tec/animated-artwork-downloader.git
+git clone https://github.com/ayumpo/animated-artwork-downloader.git
 cd animated-artwork-downloader
 
-# Configure
 cp .env.example .env
-nano .env  # Edit with your settings
+nano .env  # set MUSIC_LIBRARY_PATH and anything else you want to change
 
-# Start
-docker-compose up -d
-
-# Watch logs
-docker-compose logs -f
+docker compose up -d
+docker compose logs -f
 ```
 
-This will start two containers: the downloader and the API. The downloader will periodically check your music library for albums without `cover.webp` and attempt to download the animated artwork for them. The API container runs the [Apple Music Animated Artworks API](https://github.com/m8tec/apple-music-animated-artworks), which the downloader uses to fetch the artworks. It can also be used at `http://localhost:8080` to manually query for artworks.
+This starts two containers: the downloader and the [Apple Music Animated Artworks API](https://github.com/m8tec/apple-music-animated-artworks),
+which the downloader uses for album artwork. The API is also reachable at `http://localhost:8080` for manual searches.
+
+To build the image yourself instead of pulling it, add `build: { context: ., dockerfile: AnimatedArtworkDownloader/Dockerfile }`
+to the `animated-artwork-downloader` service and run `docker compose up -d --build`.
+
+## Configuration
+
+| `.env` variable | Setting (`SyncConfig__...`) | Default | Description |
+|---|---|---|---|
+| `MUSIC_LIBRARY_PATH` | – | – | Path of your music folder on the host. |
+| `RESCAN_INTERVAL_MINUTES` | `RescanIntervalMinutes` | `1440` | Minutes between library scans. `0` = scan once at start-up only. |
+| `ARTWORK_VARIANTS` | `ArtworkVariants` | `Square` | Album artwork to download: `Square`, `Tall` or `Square,Tall`. |
+| `MIN_VARIANT_RESOLUTION` | `MinVariantResolution` | `1000` | Album covers: smallest source resolution to download. Lower = smaller files. |
+| `WEBP_QUALITY` | `WebpQuality` | `50` | WebP quality 0–100. Lower = smaller files. |
+| `MAX_FPS` | `MaxFps` | `0` | Frame-rate cap for album covers (`0` = keep the source rate, e.g. `30`). |
+| `WEBP_COMPRESSION_LEVEL` | `WebpCompressionLevel` | `6` | libwebp effort 0–6. Lower = much faster encoding, slightly larger files. `4` is a good choice on slow NAS CPUs. |
+| `OUTPUT_FILE_NAME` | `OutputFileName` | `cover.webp` | File name of the square album cover. Albums that already have it are skipped. |
+| `TALL_OUTPUT_FILE_NAME` | `TallOutputFileName` | `cover-tall.webp` | File name of the tall album cover. |
+| `ARTIST_ARTWORK_ENABLED` | `ArtistArtworkEnabled` | `true` | Download animated artist artwork (`artist.webp`). |
+| `ARTIST_STOREFRONT` | `ArtistStorefront` | `us` | Apple Music country used for artist lookups. |
+| `ARTIST_MAX_SIZE` | `ArtistMaxSize` | `720` | Artist animations are scaled down to at most this many pixels (`0` = no limit). |
+| `ARTIST_MAX_FPS` | `ArtistMaxFps` | `30` | Frame-rate cap for artist animations (`0` = keep source). |
+| `ARTIST_NEGATIVE_CACHE_DAYS` | `ArtistNegativeCacheDays` | `30` | Days before an artist without animated artwork is checked again. |
 
 ## How It Works
 
-1. The downloader scans the specified music library directory for folders containing music files which do not have a `cover.webp` file.
-2. For each album folder, it extracts the artist and album name from the metadata of a music file.
-3. It queries the API for an animated artwork matching the artist and album.
-4. If an artwork is found, it downloads the MP4 file, converts it to WebP format using ffmpeg, and saves it as `cover.webp` in the album folder.
+### Albums
+1. The downloader scans the music folder for album folders missing the configured artwork file(s).
+2. It reads the artist and album name from the tags of a music file.
+3. It asks the artwork API for a matching animated cover.
+4. If one exists, it downloads the video and converts it to an animated WebP with ffmpeg.
+
+### Artists
+1. It reads the album artist of every album folder and groups the folders by artist
+   (`Various Artists` and similar compilations are skipped).
+2. It finds the artist's own folder: a folder named after the artist (small typos are tolerated, e.g.
+   `Rene Gonzales` for *René González*). Artists without such a folder are skipped.
+3. It looks the artist up with the iTunes Search API (exact name match only) and asks the Apple Music catalog for
+   the artist's motion artwork. The square video is preferred; a wide one is centre-cropped.
+4. It converts the video to a square `artist.webp` in the artist folder.
+
+**Navidrome note:** Navidrome looks for `artist.*` in the common parent folder of all of an artist's albums.
+If one of an artist's albums sits in another folder (e.g. a collaboration filed under another artist),
+that common parent is the library root. For those artists a copy of `artist.webp` is also placed in one of
+their album folders, which Navidrome finds through its default `album/artist.*` rule. No Navidrome setting changes are needed.
+
+Albums and artists without animated artwork are remembered in `.animatedartworkdownloader/` inside the music folder.
+Delete an entry (or the file) to force a new lookup.
 
 ## Development
 

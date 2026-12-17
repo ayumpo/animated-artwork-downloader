@@ -12,14 +12,25 @@ public class FfmpegAnimatedCoverConverter(
 {
     private sealed record VariantCandidate(Uri Uri, int Width, int Height);
 
-    public async Task ConvertHlsToWebpAsync(string playlistUrl, string outputFilePath, CancellationToken cancellationToken)
+    public Task ConvertHlsToWebpAsync(string playlistUrl, string outputFilePath, CancellationToken cancellationToken)
+        => ConvertHlsToWebpAsync(
+            playlistUrl,
+            outputFilePath,
+            new WebpConversionOptions(
+                config.Value.MinVariantResolution,
+                config.Value.WebpQuality,
+                config.Value.MaxFps > 0 ? $"fps={config.Value.MaxFps},scale=-1:-1:flags=lanczos" : "scale=-1:-1:flags=lanczos"),
+            cancellationToken);
+
+    public async Task ConvertHlsToWebpAsync(string playlistUrl, string outputFilePath, WebpConversionOptions options, CancellationToken cancellationToken)
     {
         var ffmpegBinary = string.IsNullOrWhiteSpace(config.Value.FfmpegBinaryPath)
             ? "ffmpeg"
             : config.Value.FfmpegBinaryPath;
-        var webpQuality = Math.Clamp(config.Value.WebpQuality, 0, 100);
+        var webpQuality = Math.Clamp(options.Quality, 0, 100);
+        var compressionLevel = Math.Clamp(config.Value.WebpCompressionLevel, 0, 6);
 
-        var selectedVariant = await ResolvePreferredVariantAsync(playlistUrl, cancellationToken);
+        var selectedVariant = await ResolvePreferredVariantAsync(playlistUrl, options.MinVariantResolution, cancellationToken);
 
         var outputDirectory = Path.GetDirectoryName(outputFilePath) ?? Path.GetTempPath();
         Directory.CreateDirectory(outputDirectory);
@@ -39,7 +50,7 @@ public class FfmpegAnimatedCoverConverter(
             }
 
             var convertArgs =
-                $"-y -i \"{tempVideoPath}\" -vf \"fps=30,scale=-1:-1:flags=lanczos\" -c:v libwebp -compression_level 6 -q:v {webpQuality} -loop 0 -an \"{tempWebpPath}\"";
+                $"-y -i \"{tempVideoPath}\" -vf \"{options.VideoFilter}\" -c:v libwebp -compression_level {compressionLevel} -q:v {webpQuality} -loop 0 -an \"{tempWebpPath}\"";
             await RunFfmpegAsync(ffmpegBinary, convertArgs, "webp-convert", cancellationToken);
 
             if (!File.Exists(tempWebpPath))
@@ -62,7 +73,7 @@ public class FfmpegAnimatedCoverConverter(
         }
     }
 
-    private async Task<VariantCandidate> ResolvePreferredVariantAsync(string playlistUrl, CancellationToken cancellationToken)
+    private async Task<VariantCandidate> ResolvePreferredVariantAsync(string playlistUrl, int minVariantResolution, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(playlistUrl, UriKind.Absolute, out var playlistUri))
         {
@@ -113,7 +124,7 @@ public class FfmpegAnimatedCoverConverter(
                 return new VariantCandidate(playlistUri, 0, 0);
             }
 
-            var minResolution = Math.Max(0, config.Value.MinVariantResolution);
+            var minResolution = Math.Max(0, minVariantResolution);
             var matchingByResolution = variants
                 .Where(v => minResolution <= 0 || (v.Width >= minResolution && v.Height >= minResolution))
                 .ToList();

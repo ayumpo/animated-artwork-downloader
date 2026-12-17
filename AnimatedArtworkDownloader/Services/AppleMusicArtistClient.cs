@@ -44,6 +44,14 @@ public partial class AppleMusicArtistClient(
         try
         {
             var (searchStatus, artistId, appleName) = await SearchArtistIdAsync(artistName, ct);
+            if (searchStatus == ArtistMotionStatus.RateLimited)
+            {
+                // The iTunes Search API has a low per-IP limit (album lookups use it too).
+                // The Apple Music catalog search has separate limits, so try that instead.
+                logger.LogInformation("iTunes search is rate limited, using the Apple Music catalog search for {Artist}.", artistName);
+                (searchStatus, artistId, appleName) = await SearchArtistIdViaCatalogAsync(artistName, ct);
+            }
+
             if (searchStatus != ArtistMotionStatus.Found)
             {
                 return searchStatus switch
@@ -123,7 +131,7 @@ public partial class AppleMusicArtistClient(
     {
         for (var attempt = 1; attempt <= 2; attempt++)
         {
-            var token = await GetTokenAsync(artistId, forceRefresh: attempt > 1, ct);
+            var token = await GetTokenAsync($"https://music.apple.com/{Storefront}/artist/{artistId}", forceRefresh: attempt > 1, ct);
             if (token is null)
             {
                 return ArtistMotionResult.Error("Could not obtain Apple Music web token");
@@ -166,6 +174,71 @@ public partial class AppleMusicArtistClient(
         return ArtistMotionResult.Error("Apple Music token rejected twice");
     }
 
+    private async Task<(ArtistMotionStatus Status, string? Id, string? Name)> SearchArtistIdViaCatalogAsync(string artistName, CancellationToken ct)
+    {
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var token = await GetTokenAsync($"https://music.apple.com/{Storefront}/browse", forceRefresh: attempt > 1, ct);
+            if (token is null)
+            {
+                return (ArtistMotionStatus.Error, null, null);
+            }
+
+            var url = $"https://amp-api.music.apple.com/v1/catalog/{Storefront}/search?term={Uri.EscapeDataString(artistName)}&types=artists&limit=25&platform=web";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
+            request.Headers.TryAddWithoutValidation("Origin", "https://music.apple.com");
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+
+            var client = httpClientFactory.CreateClient(HttpClientName);
+            using var response = await client.SendAsync(request, ct);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 1)
+            {
+                continue;
+            }
+
+            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden)
+            {
+                return (ArtistMotionStatus.RateLimited, null, null);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning("Apple Music catalog search for {Artist} returned {Status}", artistName, (int)response.StatusCode);
+                return (ArtistMotionStatus.Error, null, null);
+            }
+
+            var match = PickArtistFromCatalogSearch(JsonNode.Parse(await response.Content.ReadAsStringAsync(ct)), artistName);
+            return match is null
+                ? (ArtistMotionStatus.NotFound, null, null)
+                : (ArtistMotionStatus.Found, match.Value.Id, match.Value.Name);
+        }
+
+        return (ArtistMotionStatus.Error, null, null);
+    }
+
+    /// <summary>Returns the first catalog search hit whose name matches exactly (after normalisation).</summary>
+    public static (string Id, string Name)? PickArtistFromCatalogSearch(JsonNode? json, string artistName)
+    {
+        if (json?["results"]?["artists"]?["data"] is not JsonArray artists)
+        {
+            return null;
+        }
+
+        foreach (var artist in artists)
+        {
+            var id = artist?["id"]?.GetValue<string>();
+            var name = artist?["attributes"]?["name"]?.GetValue<string>();
+            if (id != null && name != null && ArtistNameMatcher.AreSame(name, artistName))
+            {
+                return (id, name);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Picks the best motion video from an Apple Music catalog artist response.</summary>
     public static ArtistMotionResult ParseArtistResponse(JsonNode? json, string artistId, string appleName)
     {
@@ -205,7 +278,7 @@ public partial class AppleMusicArtistClient(
         return new ArtistMotionResult(ArtistMotionStatus.Found, chosen.Url, chosen.Key, artistId, name);
     }
 
-    private async Task<string?> GetTokenAsync(string artistId, bool forceRefresh, CancellationToken ct)
+    private async Task<string?> GetTokenAsync(string pageUrl, bool forceRefresh, CancellationToken ct)
     {
         await _tokenLock.WaitAsync(ct);
         try
@@ -217,7 +290,6 @@ public partial class AppleMusicArtistClient(
 
             _token = null;
             var client = httpClientFactory.CreateClient(HttpClientName);
-            var pageUrl = $"https://music.apple.com/{Storefront}/artist/{artistId}";
 
             using var pageRequest = new HttpRequestMessage(HttpMethod.Get, pageUrl);
             pageRequest.Headers.TryAddWithoutValidation("User-Agent", UserAgent);

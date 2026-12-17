@@ -15,6 +15,9 @@ public class ArtistSyncOrchestrator(
     public const string ArtistFileName = "artist.webp";
     private const int MaxConsecutiveErrors = 5;
 
+    // After an Apple rate limit, wait this long before retrying the same artist; give up after the last one.
+    private static readonly TimeSpan[] RateLimitBackoff = [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
+
     public async Task RunAsync(CancellationToken ct)
     {
         var targets = scanner.ScanLibrary(ct);
@@ -45,10 +48,18 @@ public class ArtistSyncOrchestrator(
             logger.LogInformation("[{Current}/{Total}] Looking up animated artist artwork for {Artist}", index, pending.Count, artist.ArtistName);
             var result = await appleMusic.FindArtistMotionAsync(artist.ArtistName, ct);
 
+            for (var retry = 0; result.Status == ArtistMotionStatus.RateLimited && retry < RateLimitBackoff.Length; retry++)
+            {
+                logger.LogWarning("Apple rate limit hit ({Reason}). Waiting {Minutes} minutes before retrying {Artist}.",
+                    result.Reason, RateLimitBackoff[retry].TotalMinutes, artist.ArtistName);
+                await Task.Delay(RateLimitBackoff[retry], ct);
+                result = await appleMusic.FindArtistMotionAsync(artist.ArtistName, ct);
+            }
+
             switch (result.Status)
             {
                 case ArtistMotionStatus.RateLimited:
-                    logger.LogWarning("Apple rate limit hit ({Reason}). Stopping the artist pass until the next scan.", result.Reason);
+                    logger.LogWarning("Apple is still rate limiting ({Reason}). Stopping the artist pass until the next scan.", result.Reason);
                     LogSummary(created, copied, notFound, skippedCached);
                     return;
 

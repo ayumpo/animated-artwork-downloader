@@ -193,3 +193,19 @@ public class OptionsTests
         Assert.Equal(60, o.Quality);
     }
 }
+
+public class CatalogSearchTests
+{
+    [Fact]
+    public void PicksExactNameFromCatalogSearch()
+    {
+        var json = JsonNode.Parse("""
+            {"results":{"artists":{"href":"/v1/catalog/us/search?term=bon%20jovi&types=artists","data":[
+              {"id":"1","type":"artists","attributes":{"name":"Jon Bon Jovi"}},
+              {"id":"155814","type":"artists","attributes":{"name":"Bon Jovi"}}]}}}
+            """);
+        Assert.Equal(("155814", "Bon Jovi"), AppleMusicArtistClient.PickArtistFromCatalogSearch(json, "bon jovi"));
+        Assert.Null(AppleMusicArtistClient.PickArtistFromCatalogSearch(json, "Richie Sambora"));
+        Assert.Null(AppleMusicArtistClient.PickArtistFromCatalogSearch(JsonNode.Parse("""{"results":{}}"""), "Bon Jovi"));
+    }
+}
